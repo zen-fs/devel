@@ -16,7 +16,7 @@ export interface NodeRepositoryInit {
 	docs?: string;
 }
 
-export interface Resolved {
+export interface ResolvedId {
 	/** Key for marks */
 	key: string;
 	pr?: PR;
@@ -110,7 +110,7 @@ export class NodeRepository extends Repository {
 	/**
 	 * Resolves a PR number, `#number`, PR URL, or case-insensitive API ID.
 	 */
-	resolve(input: string): Resolved | undefined {
+	resolve(input: string): ResolvedId | undefined {
 		const number = Number(/^(?:#|.*\/pull\/)?(\d+)\/?$/.exec(input.trim())?.[1]);
 		if (number) {
 			const pr = this.prs.get(number);
@@ -125,7 +125,7 @@ export class NodeRepository extends Repository {
 	/**
 	 * Like `resolve`, but API IDs may contain `*` wildcards.
 	 */
-	resolveAll(input: string): Resolved[] {
+	resolveAll(input: string): ResolvedId[] {
 		if (!input.includes('*')) {
 			const resolved = this.resolve(input);
 			return resolved ? [resolved] : [];

@@ -10,10 +10,12 @@ import * as core from '../node_compat/index.js';
 import {
 	displayPath,
 	formatMark,
+	markDetail,
 	pad,
 	parseIntegers,
 	parseList,
 	parsePositiveInteger,
+	parseRange,
 	parseRegex,
 	parseVersion,
 	printFields,
@@ -46,7 +48,7 @@ interface Context {
 /**
  * Loads the Node.js clone and marks, saving the clone if it is the first one used.
  */
-function load(createMarks: boolean = false): Context {
+function load(): Context {
 	const options = cli.opts();
 
 	const saved = savedRepo();
@@ -55,10 +57,9 @@ function load(createMarks: boolean = false): Context {
 		?? saved
 		?? cli.error(`error: No Node.js clone given. Use --node <dir> or set NODE_REPO; it will be saved to ${displayPath(configPath)}.`);
 
-	const marks: core.Marks = createMarks || existsSync(options.state) ? core.openMarks(options.state) : new Map();
-
-	let node: core.NodeRepository;
+	let node: core.NodeRepository, marks: core.Marks;
 	try {
+		marks = existsSync(options.state) ? core.readMarks(options.state) : new Map();
 		node = new core.NodeRepository({ repo, ref: options.ref });
 	} catch (error) {
 		return cli.error(`error: ${Error.isError(error) ? error.message : String(error)}`);
@@ -263,7 +264,7 @@ function showPR({ node, analysis }: Context, pr: core.PR): void {
 	printFields([
 		['Author', pr.author],
 		['Semver', styleText(semverStyles[pr.semver], pr.semver)],
-		['Status', styleText(statusStyles[status.status], status.status) + (status.mark ? ' ' + formatMark(status.mark).replace(/^\S+/, '') : '')],
+		['Status', styleText(statusStyles[status.status], status.status) + (status.mark ? formatMark(status.mark).replace(/^\S+/, '') : '')],
 		[
 			'Released',
 			pr.releases.map(release => `${release.version} ${styleText('dim', `(${release.date})`)}`).join(', ') || styleText('blue', 'unreleased'),
@@ -336,14 +337,15 @@ cli.command('show')
 
 /**
  * Applies or removes a mark, reading IDs from stdin for `-`.
+ * @param init The mark to apply, or nothing to remove marks
  */
-async function mark(status: core.Mark | undefined, inputs: string[], note?: string): Promise<void> {
-	const { node, marks } = load(!!status);
+async function mark(inputs: string[], init?: core.MarkInit): Promise<void> {
+	const { node, marks } = load();
 
 	const stdin = inputs.includes('-') ? (await text(process.stdin)).split(/\s+/).filter(Boolean) : [];
 	const ids = inputs.flatMap(input => (input == '-' ? stdin : [input]));
 
-	const targets: core.Resolved[] = [];
+	const targets: core.ResolvedId[] = [];
 	for (const input of ids) {
 		const resolved = node.resolveAll(input);
 		if (!resolved.length && marks.has(input)) resolved.push({ key: input });
@@ -353,14 +355,18 @@ async function mark(status: core.Mark | undefined, inputs: string[], note?: stri
 
 	let changed = 0;
 	for (const { key, pr } of targets) {
-		if (status) marks.set(key, core.createMark(status, note));
+		if (init) marks.set(key, core.createMark(init));
 		else if (!marks.delete(key)) continue;
 		changed++;
 		if (targets.length <= 20) {
-			console.log(status ? styleText(statusStyles[status], status.padEnd(8)) : styleText('dim', 'unmarked'), pr ? `${key} ${pr.title}` : key);
+			console.log(
+				init ? styleText(statusStyles[init.status], init.status.padEnd(8)) : styleText('dim', 'unmarked'),
+				pr ? `${key} ${pr.title}` : key,
+			);
 		}
 	}
 
+	if (changed) core.writeMarks(marks, cli.opts().state);
 	console.log(styleText('dim', `${changed} mark${changed == 1 ? '' : 's'} updated in ${displayPath(cli.opts().state)}`));
 }
 
@@ -369,19 +375,23 @@ const idsArg = new Argument('<ids...>', 'PR numbers (12345, #12345, or URLs) or 
 cli.command('resolve')
 	.description('Mark PRs or APIs as resolved')
 	.addArgument(idsArg)
+	.requiredOption('-v, --version <range>', 'ZenFS versions with the change, as a semver range (e.g. 3.0.0 or <=2.8.3)', parseRange)
+	.option('-c, --commit <hashes>', 'Commits with the change, comma-separated', parseList())
 	.option('-m, --message <note>', 'Attach a note to the mark')
-	.action((ids, { message }) => mark('resolved', ids, message));
+	.addHelpText('after', '\nExample: node-compat resolve 12345 -v 3.0.0 -c $(git rev-parse --short=8 HEAD)')
+	.action((ids, { version, commit, message }) => mark(ids, { status: 'resolved', version, commits: commit, note: message }));
 
 cli.command('ignore')
 	.description('Mark PRs or APIs as not applicable to ZenFS')
 	.addArgument(idsArg)
+	.addOption(new Option('-r, --reason <reason>', 'Why it does not apply').choices(core.ignoreReasons).makeOptionMandatory())
 	.option('-m, --message <note>', 'Attach a note to the mark')
-	.action((ids, { message }) => mark('ignored', ids, message));
+	.action((ids, { reason, message }) => mark(ids, { status: 'ignored', reason, note: message }));
 
 cli.command('unmark')
 	.description('Remove marks')
 	.addArgument(idsArg)
-	.action(ids => mark(undefined, ids));
+	.action(ids => mark(ids));
 
 cli.command('marks')
 	.description('List marks')
@@ -390,14 +400,16 @@ cli.command('marks')
 		const entries = [...marks].sort(([left], [right]) => left.localeCompare(right, 'en', { numeric: true }));
 		if (!entries.length) return console.log(styleText('dim', `No marks in ${displayPath(cli.opts().state)}`));
 		const width = Math.max(...entries.map(([key]) => key.length));
-		for (const [key, { status, date, note }] of entries) {
+		const detailWidth = Math.max(...entries.map(([, mark]) => markDetail(mark).length));
+		for (const [key, mark] of entries) {
 			const pr = key.startsWith('#') ? node.prs.get(Number(key.slice(1))) : undefined;
 			console.log(
 				pad(key, width),
-				pad(styleText(statusStyles[status], status), 8),
-				styleText('dim', date),
+				pad(styleText(statusStyles[mark.status], mark.status), 8),
+				styleText('dim', mark.date),
+				pad(markDetail(mark), detailWidth),
 				pr?.title ?? '',
-				note ? styleText('dim', `— ${note}`) : '',
+				mark.note ? styleText('dim', `— ${mark.note}`) : '',
 			);
 		}
 	});

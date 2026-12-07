@@ -34,6 +34,11 @@ export function parseList<const T extends string = string>(choices?: readonly T[
 	};
 }
 
+export function parseRange(value: string): string {
+	if (!semver.validRange(value)) throw new InvalidArgumentError('Expected a semver range.');
+	return value;
+}
+
 export function parseIntegers(value: string, previous: number[] | undefined): number[] {
 	const numbers = parseList()(value, undefined).map(Number);
 	if (numbers.some(number => !Number.isSafeInteger(number))) throw new InvalidArgumentError('Expected integers.');
@@ -81,9 +86,19 @@ export function formatVersions(versions: string[]): string {
 	return versions.join(', ') || styleText('blue', 'unreleased');
 }
 
+/**
+ * The version and commits of a resolved mark, or the reason of an ignored one.
+ */
+export function markDetail(mark: MarkEntry): string {
+	if (mark.status == 'ignored') return mark.reason;
+	return mark.version + (mark.commits?.length ? ` (${mark.commits.join(', ')})` : '');
+}
+
 export function formatMark(mark: MarkEntry | undefined): string {
 	if (!mark) return '';
-	return styleText(statusStyles[mark.status], mark.status) + styleText('dim', ` ${mark.date}`) + (mark.note ? ` — ${mark.note}` : '');
+	return [styleText(statusStyles[mark.status], mark.status), styleText('dim', mark.date), markDetail(mark), mark.note && `— ${mark.note}`]
+		.filter(Boolean)
+		.join(' ');
 }
 
 export function printFields(fields: [label: string, value: string][]): void {
