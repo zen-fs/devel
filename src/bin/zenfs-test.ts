@@ -127,6 +127,7 @@ function makeCommand(profileName: string, ...rest: string[]): string[] {
 		'--test',
 		'--experimental-test-coverage',
 		options.force && '--test-force-exit',
+		'--process-timeout=1m',
 		options.skip.length && `--test-skip-pattern=${options.skip.join('|')}`,
 		...(!options.profile
 			? []
