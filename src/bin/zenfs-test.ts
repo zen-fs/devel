@@ -6,6 +6,7 @@ import { existsSync, globSync, mkdirSync, rmSync } from 'node:fs';
 import { join, parse, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { styleText } from 'node:util';
+import { satisfies } from 'semver';
 import type * as CI from '../ci.js';
 
 function positiveInteger(value: string): number {
@@ -127,7 +128,7 @@ function makeCommand(profileName: string, ...rest: string[]): string[] {
 		'--test',
 		'--experimental-test-coverage',
 		options.force && '--test-force-exit',
-		'--process-timeout=1m',
+		satisfies(process.versions.node, '>=26.11.0', { includePrerelease: true }) && '--process-timeout=1m',
 		options.skip.length && `--test-skip-pattern=${options.skip.join('|')}`,
 		...(!options.profile
 			? []
