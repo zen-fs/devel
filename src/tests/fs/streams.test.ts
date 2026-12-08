@@ -12,6 +12,13 @@ const testFilePathWrite = 'test-file-write.txt';
 await fs.promises.writeFile(testFilePathWrite, ''); // Ensure the file exists
 
 suite('Streams', config('streams'), () => {
+	test('createReadStream reads 64 KiB chunks when highWaterMark is 0', config('node27'), async () => {
+		fs.writeFileSync('/hwm0.bin', new Uint8Array(100_000));
+		const sizes: number[] = [];
+		for await (const chunk of fs.createReadStream('/hwm0.bin', { highWaterMark: 0 })) sizes.push(chunk.byteLength);
+		assert.deepEqual(sizes, [65536, 34464]);
+	});
+
 	test('ReadStream reads data correctly', (_, done) => {
 		const readStream = fs.createReadStream(testFilePath);
 

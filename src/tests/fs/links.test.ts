@@ -365,6 +365,69 @@ suite('Links', config('symlinks'), () => {
 		assert.equal(await fs.promises.readFile('/dotdot/d/file', 'utf8'), 'data');
 	});
 
+	suite('.. in a path applies to the resolved parent', () => {
+		fs.mkdirSync('/dotdotPath/a/b/c', { recursive: true });
+		fs.mkdirSync('/dotdotPath/a/b/d');
+		fs.writeFileSync('/dotdotPath/a/b/d/file', 'data');
+		fs.symlinkSync('a/b/c', '/dotdotPath/c');
+
+		test('reading', config('sync', 'async'), async () => {
+			assert(fs.statSync('/dotdotPath/c/../d').isDirectory());
+			assert(fs.existsSync('/dotdotPath/c/../d/file'));
+			assert.equal(fs.readFileSync('/dotdotPath/c/../d/file', 'utf8'), 'data');
+			assert.equal(await fs.promises.readFile('/dotdotPath/c/../d/file', 'utf8'), 'data');
+			assert.equal(fs.realpathSync('/dotdotPath/c/..'), '/dotdotPath/a/b');
+			assert.equal(await fs.promises.realpath('/dotdotPath/c/../d'), '/dotdotPath/a/b/d');
+			assert.deepEqual(fs.readdirSync('/dotdotPath/c/..').sort(), ['c', 'd']);
+			assert.equal(fs.readlinkSync('/dotdotPath/c/../../../c'), 'a/b/c');
+		});
+
+		test('writing', config('sync', 'write'), () => {
+			fs.writeFileSync('/dotdotPath/c/../written', 'data');
+			assert(fs.existsSync('/dotdotPath/a/b/written'));
+			fs.renameSync('/dotdotPath/c/../written', '/dotdotPath/c/../renamed');
+			assert(fs.existsSync('/dotdotPath/a/b/renamed'));
+			fs.unlinkSync('/dotdotPath/c/../renamed');
+			assert(!fs.existsSync('/dotdotPath/a/b/renamed'));
+		});
+
+		test('directories', config('sync', 'async', 'directories'), async () => {
+			fs.mkdirSync('/dotdotPath/c/../made');
+			assert(fs.statSync('/dotdotPath/a/b/made').isDirectory());
+			fs.mkdirSync('/dotdotPath/c/../nested/dir', { recursive: true });
+			assert(fs.statSync('/dotdotPath/a/b/nested/dir').isDirectory());
+			await fs.promises.mkdir('/dotdotPath/c/../promised/dir', { recursive: true });
+			assert(fs.statSync('/dotdotPath/a/b/promised/dir').isDirectory());
+
+			fs.rmSync('/dotdotPath/c/../nested', { recursive: true });
+			assert(!fs.existsSync('/dotdotPath/a/b/nested'));
+			await fs.promises.rm('/dotdotPath/c/../promised', { recursive: true });
+			assert(!fs.existsSync('/dotdotPath/a/b/promised'));
+		});
+
+		test('copying', config('sync', 'async', 'directories'), async () => {
+			fs.cpSync('/dotdotPath/c/../d', '/dotdotPath/c/../copy', { recursive: true });
+			assert.equal(fs.readFileSync('/dotdotPath/a/b/copy/file', 'utf8'), 'data');
+			await fs.promises.cp('/dotdotPath/c/../d', '/dotdotPath/c/../promisedCopy', { recursive: true });
+			assert.equal(fs.readFileSync('/dotdotPath/a/b/promisedCopy/file', 'utf8'), 'data');
+		});
+
+		test('a missing directory before .. throws ENOENT', config('directories'), () => {
+			assert.throws(() => fs.statSync('/dotdotPath/missing/../d'), { code: 'ENOENT' });
+			assert.throws(() => fs.mkdirSync('/dotdotPath/missing/../made'), { code: 'ENOENT' });
+		});
+
+		test('recursive mkdir creates a missing directory before ..', config('directories'), () => {
+			fs.mkdirSync('/dotdotPath/created/../after', { recursive: true });
+			assert(fs.statSync('/dotdotPath/created').isDirectory());
+			assert(fs.statSync('/dotdotPath/after').isDirectory());
+		});
+
+		test('a file before .. throws ENOTDIR', () => {
+			assert.throws(() => fs.statSync('/dotdotPath/a/b/d/file/..'), { code: 'ENOTDIR' });
+		});
+	});
+
 	test('a symlink cycle throws ELOOP', async () => {
 		fs.symlinkSync('/loop-b', '/loop-a');
 		fs.symlinkSync('/loop-a', '/loop-b');

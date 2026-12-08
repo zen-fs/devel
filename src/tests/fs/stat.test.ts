@@ -194,4 +194,19 @@ suite('Stats', () => {
 		assert.throws(() => Reflect.construct(fs.Stats, [0, 0o100644, 1, 0, 0, 0, 4096, 1, 0, 0]), illegal);
 		assert.throws(() => Reflect.construct(fs.Stats, [{ size: 1 }]), illegal);
 	});
+
+	test('Stats.isStats', config('node27'), () => {
+		fs.writeFileSync('/isStats.txt', 'data');
+		const stats = fs.statSync('/isStats.txt');
+		const bigintStats = fs.statSync('/isStats.txt', { bigint: true });
+
+		assert.equal(fs.Stats.isStats(stats), true);
+		assert.equal(fs.Stats.isStats(bigintStats), true);
+		assert.equal(bigintStats instanceof fs.Stats, false);
+
+		assert.equal(fs.Stats.isStats({ ...stats }), false);
+		assert.equal(fs.Stats.isStats(fs.statfsSync('/')), false);
+		assert.equal(fs.Stats.isStats(null), false);
+		assert.equal(fs.Stats.isStats(fs.Stats), false);
+	});
 });
