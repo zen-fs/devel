@@ -43,7 +43,8 @@ export type TestFlag =
 	| 'tempdir'
 	| 'lchmod'
 	| 'promises.exists'
-	| 'root';
+	| 'root'
+	| 'node27';
 
 /**
  * Whether a backend supports a flag.
