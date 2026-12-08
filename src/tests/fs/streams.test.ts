@@ -399,4 +399,62 @@ suite('Streams', config('streams'), () => {
 			message: /options\.fs\.write/,
 		});
 	});
+
+	suite('fs option with short writes', () => {
+		const path = 'stream-short-write.txt';
+		type WriteCallback = (error: Error | null, bytesWritten: number, buffer?: unknown) => void;
+
+		const open = (_: unknown, flags: string, mode: number, callback: (error: Error | null, fd: number) => void) =>
+			fs.open(path, flags, mode, callback as any);
+
+		/** Writes at most 2 bytes per call */
+		const write = (fd: number, buffer: Uint8Array, offset: number, length: number, position: number | null, callback: WriteCallback) =>
+			fs.write(fd, buffer, offset, Math.min(length, 2), position ?? undefined, (error, bytesWritten = 0) =>
+				callback(error, bytesWritten, buffer),
+			);
+
+		const writev = (fd: number, buffers: Uint8Array[], position: number | null, callback: WriteCallback) => {
+			const data = Buffer.concat(buffers);
+			fs.write(fd, data, 0, Math.min(data.length, 2), position ?? undefined, (error, bytesWritten = 0) =>
+				callback(error, bytesWritten, buffers),
+			);
+		};
+
+		function finish(stream: ReturnType<typeof fs.createWriteStream>, data: string): Promise<void> {
+			return new Promise((resolve, reject) => {
+				stream.on('error', reject);
+				stream.end(data, () => stream.on('close', resolve));
+			});
+		}
+
+		test('write resumes after the bytes that were written', async () => {
+			fs.writeFileSync(path, '0123456789');
+			const stream = fs.createWriteStream(path, { flags: 'r+', start: 2, fs: { open, write, close: fs.close } });
+			await finish(stream, 'abcde');
+			assert.equal(fs.readFileSync(path, 'utf8'), '01abcde789');
+			assert.equal(stream.bytesWritten, 5);
+		});
+
+		test('writev writes every byte', async () => {
+			const stream = fs.createWriteStream(path, { fs: { open, writev, close: fs.close } as any });
+			stream.cork();
+			stream.write('abc');
+			stream.write('def');
+			await finish(stream, 'g');
+			assert.equal(fs.readFileSync(path, 'utf8'), 'abcdefg');
+		});
+
+		test('write retries after EAGAIN', async () => {
+			fs.writeFileSync(path, '0123456789');
+			let failed = false;
+			const flaky = (...args: Parameters<typeof write>) => {
+				if (failed) return write(...args);
+				failed = true;
+				args[5](Object.assign(new Error('EAGAIN'), { code: 'EAGAIN' }), 0, args[1]);
+			};
+			const stream = fs.createWriteStream(path, { flags: 'r+', start: 2, fs: { open, write: flaky, close: fs.close } });
+			await finish(stream, 'abcde');
+			assert.equal(fs.readFileSync(path, 'utf8'), '01abcde789');
+		});
+	});
 });

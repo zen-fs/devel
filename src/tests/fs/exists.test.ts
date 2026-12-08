@@ -20,4 +20,9 @@ suite('exists', () => {
 		assert(fs.existsSync(f));
 		assert(!fs.existsSync(f + '-NO'));
 	});
+
+	test('existsSync returns false for invalid paths', config('sync'), () => {
+		assert.equal(fs.existsSync('x\0.txt'), false);
+		assert.equal(fs.existsSync(new URL('http://example.com/x.txt')), false);
+	});
 });

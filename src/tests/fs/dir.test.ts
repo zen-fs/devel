@@ -95,6 +95,14 @@ suite('Dir', config('directories'), () => {
 		assert.deepEqual(asyncNames.sort(), expected);
 	});
 
+	test('opendirSync validates bufferSize', config('sync'), () => {
+		assert.throws(() => fs.opendirSync(testDirPath, { bufferSize: 0 }), { code: 'ERR_OUT_OF_RANGE', name: 'RangeError' });
+		assert.throws(() => fs.opendirSync(testDirPath, { bufferSize: 1.5 }), { code: 'ERR_OUT_OF_RANGE', name: 'RangeError' });
+		assert.throws(() => fs.opendirSync(testDirPath, { bufferSize: undefined }), { code: 'ERR_INVALID_ARG_TYPE', name: 'TypeError' });
+		assert.throws(() => fs.opendirSync(testDirPath, { bufferSize: '1' as any }), { code: 'ERR_INVALID_ARG_TYPE', name: 'TypeError' });
+		fs.opendirSync(testDirPath, { bufferSize: 2 ** 32 - 1 }).closeSync();
+	});
+
 	test('read after directory is closed', config('async'), async () => {
 		const dir = fs.opendirSync(testDirPath);
 		await dir.close();

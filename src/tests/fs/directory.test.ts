@@ -28,6 +28,19 @@ suite('Directories', config('directories'), () => {
 
 	test('mkdirSync', config('sync'), () => fs.mkdirSync('/two', 0o000));
 
+	test('mkdir with only a callback', config('async'), async () => {
+		const { promise, resolve, reject } = Promise.withResolvers<void>();
+		fs.mkdir('/mkdirCallback', error => (error ? reject(error) : resolve()));
+		await promise;
+		assert(fs.statSync('/mkdirCallback').isDirectory());
+	});
+
+	test('mkdir, recursive, calls back with the first directory created', config('async'), async () => {
+		const { promise, resolve, reject } = Promise.withResolvers<string | undefined>();
+		fs.mkdir('/mkdirCallbackR/A/B', { recursive: true }, (error, path) => (error ? reject(error) : resolve(path)));
+		assert.equal(await promise, '/mkdirCallbackR');
+	});
+
 	test('mkdir, nested', config('async'), async () => {
 		await assert.rejects(fs.promises.mkdir('/nested/dir'), { code: 'ENOENT', path: '/nested/dir' });
 		assert(!(await fs.promises.stat('/nested/dir', { throwIfNoEntry: false })));

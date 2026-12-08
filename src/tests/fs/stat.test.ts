@@ -187,4 +187,11 @@ suite('Stats', () => {
 		assert.deepEqual(await promise, [4n, 3n]);
 		fs.unwatchFile(path);
 	});
+
+	test('Stats can not be constructed directly', config('node27'), () => {
+		const illegal = { name: 'TypeError', code: 'ERR_ILLEGAL_CONSTRUCTOR' };
+		assert.throws(() => Reflect.construct(fs.Stats, []), illegal);
+		assert.throws(() => Reflect.construct(fs.Stats, [0, 0o100644, 1, 0, 0, 0, 4096, 1, 0, 0]), illegal);
+		assert.throws(() => Reflect.construct(fs.Stats, [{ size: 1 }]), illegal);
+	});
 });

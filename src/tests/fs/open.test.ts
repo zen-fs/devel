@@ -34,6 +34,20 @@ suite('Opening files', () => {
 		fs.closeSync(await promise);
 	});
 
+	test('mode defaults to the same value in every API', config('sync', 'async'), async () => {
+		fs.closeSync(fs.openSync('/defaultModeSync', 'w'));
+		await (await fs.promises.open('/defaultModePromise', 'w')).close();
+
+		const { promise, resolve, reject } = Promise.withResolvers<number>();
+		fs.open('/defaultModeCallback', 'w', (error, fd) => (error ? reject(error) : resolve(fd!)));
+		fs.closeSync(await promise);
+
+		const mode = fs.statSync('/defaultModePromise').mode;
+		assert.notEqual(mode & 0o777, 0);
+		assert.equal(fs.statSync('/defaultModeSync').mode, mode);
+		assert.equal(fs.statSync('/defaultModeCallback').mode, mode);
+	});
+
 	test('Windows-only open flags are 0', () => {
 		for (const name of ['UV_FS_O_FILEMAP', 'UV_FS_O_TEMPORARY', 'UV_FS_O_SHORT_LIVED', 'UV_FS_O_SEQUENTIAL', 'UV_FS_O_RANDOM'] as const) {
 			assert.equal(fs.constants[name as keyof typeof fs.constants], 0, name);

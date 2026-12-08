@@ -352,4 +352,27 @@ suite('Links', config('symlinks'), () => {
 		fs.cpSync('/cp-sync-link', '/cp-sync-link-verbatim', { verbatimSymlinks: true });
 		assert.equal(fs.readlinkSync('/cp-sync-link-verbatim'), 'cp-sync-target.txt');
 	});
+
+	test('.. in a symlink target applies to the resolved parent', async () => {
+		fs.mkdirSync('/dotdot/a/b/c', { recursive: true });
+		fs.mkdirSync('/dotdot/a/b/d');
+		fs.writeFileSync('/dotdot/a/b/d/file', 'data');
+		fs.symlinkSync('a/b/c', '/dotdot/c');
+		fs.symlinkSync('c/../d', '/dotdot/d');
+
+		assert(fs.statSync('/dotdot/d').isDirectory());
+		assert.equal(fs.readFileSync('/dotdot/d/file', 'utf8'), 'data');
+		assert.equal(await fs.promises.readFile('/dotdot/d/file', 'utf8'), 'data');
+	});
+
+	test('a symlink cycle throws ELOOP', async () => {
+		fs.symlinkSync('/loop-b', '/loop-a');
+		fs.symlinkSync('/loop-a', '/loop-b');
+
+		assert.throws(() => fs.statSync('/loop-a'), { code: 'ELOOP' });
+		assert.throws(() => fs.readFileSync('/loop-a/file'), { code: 'ELOOP' });
+		assert.throws(() => fs.realpathSync('/loop-a'), { code: 'ELOOP' });
+		await assert.rejects(fs.promises.stat('/loop-a'), { code: 'ELOOP' });
+		assert(fs.lstatSync('/loop-a').isSymbolicLink());
+	});
 });
