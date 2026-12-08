@@ -17,10 +17,10 @@ jobs:
                 shell: bash
         steps:
             - name: Checkout
-              uses: actions/checkout@v5
+              uses: actions/checkout@v7
 
             - name: Set up Node.js
-              uses: actions/setup-node@v6
+              uses: actions/setup-node@v7
               with:
                   node-version: latest
 
@@ -28,7 +28,7 @@ jobs:
               run: npm ci
 
             - name: Check out @zenfs/core
-              uses: actions/checkout@v5
+              uses: actions/checkout@v7
               with:
                   repository: zen-fs/core
                   path: core
