@@ -2,6 +2,7 @@
 import type { Stats } from '@zenfs/core';
 import assert from 'node:assert/strict';
 import { suite, test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { config, fs } from '../common.js';
 
 const testDir = '/test-watch-dir';
@@ -11,15 +12,11 @@ await fs.promises.mkdir(testDir);
 await fs.promises.writeFile(testFile, 'Initial content');
 
 /** Fail instead of hanging the suite if an expected event is never emitted */
-async function withTimeout<T>(promise: Promise<T>, ms: number = 1000): Promise<T> {
-	const { promise: timedOut, reject } = Promise.withResolvers<never>();
-	const timer = setTimeout(() => reject(new Error(`Timed out after ${ms} ms waiting for an event`)), ms);
-	timer.unref?.();
-	try {
-		return await Promise.race([promise, timedOut]);
-	} finally {
-		clearTimeout(timer);
-	}
+function withTimeout<T>(promise: Promise<T>, ms: number = 1000): Promise<T> {
+	const timedOut = setTimeout(ms, null, { ref: false }).then(() => {
+		throw new Error(`Timed out after ${ms} ms waiting for an event`);
+	});
+	return Promise.race([promise, timedOut]);
 }
 
 /**
@@ -74,8 +71,9 @@ suite('Watch', config('watch'), () => {
 		// The previous test deleted the file, and watching a non-existent file is its own can of worms
 		await fs.promises.writeFile(testFile, 'Restored');
 
-		// Timestamps have millisecond resolution, so make sure the two writes can not share one
-		await new Promise(resolve => setImmediate(resolve));
+		// Timestamps may have millisecond resolution, so make sure the two writes can not share one
+		const { mtimeMs } = await fs.promises.stat(testFile);
+		while (Date.now() <= mtimeMs) await setTimeout(1);
 
 		const { promise, resolve } = Promise.withResolvers<[Stats, Stats]>();
 		const listener = (curr: Stats, prev: Stats) => resolve([curr, prev]);
@@ -309,7 +307,7 @@ suite('Watch', config('watch'), () => {
 
 		const watcher = fs.promises.watch(burstDir);
 		const first = watcher.next();
-		await new Promise(resolve => setTimeout(resolve, 20));
+		await setTimeout(20);
 		for (let i = 0; i < 3; i++) await fs.promises.writeFile(`${burstDir}/file${i}`, 'x');
 		await withTimeout(first);
 
@@ -364,7 +362,7 @@ suite('Watch', config('watch'), () => {
 
 		controller.abort();
 		watcher.close();
-		await new Promise(resolve => setTimeout(resolve, 0));
+		await setTimeout(0);
 		assert.equal(closes, 1);
 
 		const preAborted = fs.watch(testFile, { signal: AbortSignal.abort() });

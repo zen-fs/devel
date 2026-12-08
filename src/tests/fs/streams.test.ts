@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import assert from 'node:assert/strict';
 import { suite, test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { config, fs } from '../common.js';
 
 // Top-level initialization
@@ -227,14 +228,14 @@ suite('Streams', config('streams'), () => {
 	test('createReadStream uses the fd option and closes it', async () => {
 		const fd = fs.openSync(testFilePath, 'r');
 		assert.equal(await text(fs.createReadStream(null as any, { fd })), testData);
-		await new Promise(resolve => setTimeout(resolve, 10));
+		await setTimeout(10);
 		assert(!isOpen(fd));
 	});
 
 	test('createReadStream leaves the fd open with autoClose false', async () => {
 		const fd = fs.openSync(testFilePath, 'r');
 		assert.equal(await text(fs.createReadStream(null as any, { fd, autoClose: false, start: 7 })), testData.slice(7));
-		await new Promise(resolve => setTimeout(resolve, 10));
+		await setTimeout(10);
 		assert(isOpen(fd));
 		fs.closeSync(fd);
 	});
@@ -244,7 +245,7 @@ suite('Streams', config('streams'), () => {
 		const fd = fs.openSync(file, 'w');
 		const stream = fs.createWriteStream(null as any, { fd });
 		await new Promise<void>((resolve, reject) => stream.end('written', (error?: Error | null) => (error ? reject(error) : resolve())));
-		await new Promise(resolve => setTimeout(resolve, 10));
+		await setTimeout(10);
 		assert.equal(fs.readFileSync(file, 'utf8'), 'written');
 		assert(!isOpen(fd));
 	});
@@ -254,7 +255,7 @@ suite('Streams', config('streams'), () => {
 		fs.writeFileSync(file, 'x');
 		const stream = fs.createWriteStream(file, { flags: 'a' });
 		await new Promise(resolve => stream.end('y', resolve));
-		await new Promise(resolve => setTimeout(resolve, 10));
+		await setTimeout(10);
 		assert.equal(fs.readFileSync(file, 'utf8'), 'xy');
 	});
 

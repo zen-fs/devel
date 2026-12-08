@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import assert from 'node:assert/strict';
 import { suite, test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { config, fs } from '../common.js';
 
 /**
@@ -19,7 +20,7 @@ async function collectEscaped(run: () => void): Promise<unknown[]> {
 
 	try {
 		run();
-		await new Promise(resolve => setTimeout(resolve, 50));
+		await setTimeout(50);
 	} finally {
 		for (const [event, listeners] of saved) {
 			process.removeAllListeners(event);
