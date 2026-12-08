@@ -97,7 +97,7 @@ cli.command('summary', { isDefault: true })
 		const missing = apis.filter(status => !status.present && !status.mark);
 		const pending = analysis.filterPRs({ status: ['pending'], semver: ['major', 'minor', 'unreleased'] }, prs).sort(core.byNewest);
 
-		const repoInfo = `(${node.hash.slice(0, 10)}, ${node.date.toISOString().slice(0, 10)}, latest release ${node.latest?.version})`;
+		const repoInfo = `(${node.hash.slice(0, 10)}, ${node.date.toISOString().slice(0, 10)}, latest release ${node.latest?.version}${node.alpha ? `, alpha ${node.alpha.version}` : ''})`;
 		console.log(styleText('bold', 'Node.js'.padEnd(9)), `${displayPath(node.path)} @ ${node.ref}`, styleText('dim', repoInfo));
 		console.log(styleText('bold', 'ZenFS'.padEnd(9)), core.zenfs.version);
 		console.log(styleText('bold', 'Marks'.padEnd(9)), `${marks.size} in ${displayPath(cli.opts().state)}\n`);

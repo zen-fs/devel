@@ -77,8 +77,16 @@ export class NodeRepository extends Repository {
 		}
 	}
 
+	/** The newest release that is not a prerelease */
 	get latest(): changelog.Release | undefined {
-		return this.releases[0];
+		return this.releases.find(release => !semver.prerelease(release.version));
+	}
+
+	/** The newest Alpha release, if it is newer than `latest` */
+	get alpha(): changelog.Release | undefined {
+		const [newest] = this.releases;
+		if (!newest || newest == this.latest) return;
+		return newest;
 	}
 
 	/**

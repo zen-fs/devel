@@ -116,12 +116,12 @@ export class Analysis {
 	}
 
 	/**
-	 * The newest release with every PR and API covered.
+	 * The newest release, excluding prereleases, with every PR and API covered.
 	 * @param latest Only consider this release and older ones
 	 */
 	lastComplete(latest?: string): Coverage | undefined {
 		for (const { version } of this.node.releases) {
-			if (latest && semver.gt(version, latest)) continue;
+			if (semver.prerelease(version) || (latest && semver.gt(version, latest))) continue;
 			const coverage = this.coverage(version);
 			if (coverage?.complete) return coverage;
 		}
