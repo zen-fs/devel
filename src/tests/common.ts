@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-import { fs as defaultFS } from '@zenfs/core';
+import { defaultContext, fs as defaultFS } from '@zenfs/core';
 import type { NodeFS } from '@zenfs/core/node/types';
 import { join, resolve } from 'node:path';
 import { styleText } from 'node:util';
 import { setupLogs } from './logs.js';
 
 setupLogs();
+
+// The tests assume modes are used as-is
+defaultContext.umask = 0;
 
 const setupPath = resolve(process.env.SETUP || join(import.meta.dirname, 'setup/memory.js'));
 
