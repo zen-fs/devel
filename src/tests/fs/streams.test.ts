@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import assert from 'node:assert/strict';
+import { getEventListeners, once } from 'node:events';
 import { suite, test } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 import { config, fs } from '../common.js';
@@ -97,16 +98,34 @@ suite('Streams', config('streams'), () => {
 		assert.equal(data, 'Hello');
 	});
 
+	test('ReadStream exposes start and end', async () => {
+		const ranged = fs.createReadStream(testFilePath, { start: 2, end: 5 });
+		assert.equal(ranged.start, 2);
+		assert.equal(ranged.end, 5);
+		ranged.destroy();
+
+		const unranged = fs.createReadStream(testFilePath);
+		assert.equal(unranged.start, undefined);
+		assert.equal(unranged.end, Infinity);
+		unranged.destroy();
+
+		const handle = await fs.promises.open(testFilePath, 'r');
+		const fromHandle = handle.createReadStream({ start: 1, autoClose: false });
+		assert.equal(fromHandle.start, 1);
+		assert.equal(fromHandle.end, Infinity);
+		fromHandle.destroy();
+		await handle.close();
+	});
+
 	test('FileHandle.createReadStream reads data correctly', async () => {
-		const fileHandle = await fs.promises.open(testFilePath, 'r');
+		await using fileHandle = await fs.promises.open(testFilePath, 'r');
 		const readStream = fileHandle.createReadStream({ encoding: 'utf-8' });
 		const [data] = await readStream.toArray();
 		assert.equal(data, testData);
-		await fileHandle.close();
 	});
 
 	test('FileHandle.createWriteStream writes data correctly', async () => {
-		const fileHandle = await fs.promises.open(testFilePathWrite, 'w');
+		await using fileHandle = await fs.promises.open(testFilePathWrite, 'w');
 		const writeStream = fileHandle.createWriteStream();
 
 		const { promise, resolve, reject } = Promise.withResolvers();
@@ -117,11 +136,10 @@ suite('Streams', config('streams'), () => {
 
 		const data = await fs.promises.readFile(testFilePathWrite, 'utf8');
 		assert.equal(data, testData);
-		await fileHandle.close();
 	});
 
 	test('readable web stream', async () => {
-		const fileHandle = await fs.promises.open(testFilePath, 'r');
+		await using fileHandle = await fs.promises.open(testFilePath, 'r');
 		const webStream = fileHandle.readableWebStream();
 
 		let data = '';
@@ -133,7 +151,6 @@ suite('Streams', config('streams'), () => {
 		}
 
 		assert.equal(data, testData);
-		await fileHandle.close();
 	});
 
 	test('FileHandle.createReadStream after close should give an error', async () => {
@@ -152,7 +169,7 @@ suite('Streams', config('streams'), () => {
 
 	// A file large enough to span several chunks, so the read path has to stitch
 	// them back together and the vnode cache has to grow to hold them.
-	const large = Buffer.alloc(200 * 1024);
+	const large = new Uint8Array(200 * 1024);
 	for (let i = 0; i < large.length; i++) large[i] = (i * 31 + 7) & 0xff;
 
 	test('createReadStream reads a multi-chunk file byte for byte', async () => {
@@ -244,7 +261,8 @@ suite('Streams', config('streams'), () => {
 		const file = 'stream-write-fd.txt';
 		const fd = fs.openSync(file, 'w');
 		const stream = fs.createWriteStream(null as any, { fd });
-		await new Promise<void>((resolve, reject) => stream.end('written', (error?: Error | null) => (error ? reject(error) : resolve())));
+		stream.end('written');
+		await once(stream, 'finish');
 		await setTimeout(10);
 		assert.equal(fs.readFileSync(file, 'utf8'), 'written');
 		assert(!isOpen(fd));
@@ -254,7 +272,8 @@ suite('Streams', config('streams'), () => {
 		const file = 'stream-append.txt';
 		fs.writeFileSync(file, 'x');
 		const stream = fs.createWriteStream(file, { flags: 'a' });
-		await new Promise(resolve => stream.end('y', resolve));
+		stream.end('y');
+		await once(stream, 'finish');
 		await setTimeout(10);
 		assert.equal(fs.readFileSync(file, 'utf8'), 'xy');
 	});
@@ -304,14 +323,16 @@ suite('Streams', config('streams'), () => {
 		const stream = fs.createWriteStream(path, { autoClose: false });
 		assert.equal(stream.fd, null);
 
-		await new Promise(resolve => stream.end('abc', () => resolve(null)));
+		stream.end('abc');
+		await once(stream, 'finish');
 		assert.equal(typeof stream.fd, 'number');
 		fs.writeSync(stream.fd!, 'd');
 		fs.closeSync(stream.fd!);
 		assert.equal(fs.readFileSync(path, 'utf8'), 'abcd');
 
 		const closing = fs.createWriteStream(path);
-		await new Promise(resolve => closing.end('x', () => closing.on('close', resolve)));
+		closing.end('x');
+		await once(closing, 'close');
 		assert.equal(closing.fd, null);
 	});
 
@@ -322,10 +343,112 @@ suite('Streams', config('streams'), () => {
 		fs.readSync(fd, Buffer.alloc(2));
 
 		const stream = fs.createWriteStream(null as any, { fd, autoClose: false });
-		await new Promise(resolve => stream.end('XY', () => resolve(null)));
+		stream.end('XY');
+		await once(stream, 'finish');
 		fs.writeSync(fd, '!');
 		fs.closeSync(fd);
 		assert.equal(fs.readFileSync(path, 'utf8'), '12XY!');
+	});
+
+	test('Write streams decode strings with the encoding option', async () => {
+		const path = 'stream-write-encoding.txt';
+		const stream = fs.createWriteStream(path, { encoding: 'hex' });
+		stream.end('6869');
+		await once(stream, 'close');
+		assert.equal(fs.readFileSync(path, 'utf8'), 'hi');
+
+		const handle = await fs.promises.open(path, 'w');
+		const handleStream = handle.createWriteStream({ encoding: 'base64' });
+		handleStream.end('aGk=');
+		await once(handleStream, 'close');
+		assert.equal(fs.readFileSync(path, 'utf8'), 'hi');
+	});
+
+	test('Write streams reject the buffer encoding', async () => {
+		const expected = { name: 'TypeError', code: 'ERR_UNKNOWN_ENCODING', message: 'Unknown encoding: buffer' };
+		const handle = await fs.promises.open('stream-write-encoding.txt', 'w');
+		assert.throws(() => handle.createWriteStream({ encoding: 'buffer' as BufferEncoding }), expected);
+		await handle.close();
+	});
+
+	const range = (name: string, must: string, received: string) => ({
+		name: 'RangeError',
+		code: 'ERR_OUT_OF_RANGE',
+		message: `The value of "${name}" is out of range. It must be ${must}. Received ${received}`,
+	});
+
+	const invalidRanges: [options: { start?: unknown; end?: unknown }, expected: object, writable: boolean][] = [
+		[{ start: -1 }, range('start', '>= 0 && <= 9007199254740991', '-1'), true],
+		[{ start: 1.5 }, range('start', 'an integer', '1.5'), true],
+		[{ start: '1' }, { name: 'TypeError', code: 'ERR_INVALID_ARG_TYPE' }, true],
+		[{ end: -1 }, range('end', '>= 0 && <= 9007199254740991', '-1'), false],
+		[{ start: 5, end: 2 }, range('start', '<= "end" (here: 2)', '5'), false],
+	];
+
+	test('Streams validate start and end', async () => {
+		for (const [options, expected, writable] of invalidRanges) {
+			assert.throws(() => fs.createReadStream(testFilePath, options as any), expected);
+			if (writable) assert.throws(() => fs.createWriteStream(testFilePathWrite, options as any), expected);
+		}
+
+		const chunks: string[] = [];
+		for await (const chunk of fs.createReadStream(testFilePath, { start: 7, end: Infinity, encoding: 'utf8' })) chunks.push(chunk as string);
+		assert.equal(chunks.join(''), testData.slice(7));
+	});
+
+	test('FileHandle streams validate start and end', config('node27'), async () => {
+		const handle = await fs.promises.open(testFilePath, 'r+');
+		for (const [options, expected, writable] of invalidRanges) {
+			assert.throws(() => handle.createReadStream(options as any), expected);
+			if (writable) assert.throws(() => handle.createWriteStream(options as any), expected);
+		}
+		await handle.close();
+	});
+
+	test('Streams accept null options', async () => {
+		const path = 'stream-null-options.txt';
+		const writer = fs.createWriteStream(path, null as any);
+		writer.end('null');
+		await once(writer, 'close');
+
+		const chunks: Buffer[] = [];
+		for await (const chunk of fs.createReadStream(path, null as any)) chunks.push(chunk as Buffer);
+		assert.equal(Buffer.concat(chunks).toString(), 'null');
+	});
+
+	test('Streams reject an invalid highWaterMark', () => {
+		const expected = {
+			name: 'TypeError',
+			code: 'ERR_INVALID_ARG_VALUE',
+			message: "The property 'options.highWaterMark' is invalid. Received -1",
+		};
+		assert.throws(() => fs.createReadStream(testFilePath, { highWaterMark: -1 }), expected);
+		assert.throws(() => fs.createWriteStream(testFilePathWrite, { highWaterMark: -1 }), expected);
+	});
+
+	test('FileHandle stays usable after failed stream creation', config('node27'), async () => {
+		const cases: [method: 'createReadStream' | 'createWriteStream', options: object, code: string][] = [
+			['createReadStream', { end: -1 }, 'ERR_OUT_OF_RANGE'],
+			['createReadStream', { highWaterMark: -1 }, 'ERR_INVALID_ARG_VALUE'],
+			['createWriteStream', { start: -1 }, 'ERR_OUT_OF_RANGE'],
+			['createWriteStream', { highWaterMark: -1 }, 'ERR_INVALID_ARG_VALUE'],
+			['createWriteStream', { encoding: 'buffer' }, 'ERR_UNKNOWN_ENCODING'],
+		];
+
+		for (const [method, options, code] of cases) {
+			const handle = await fs.promises.open('stream-failed.txt', 'w+');
+			assert.throws(() => handle[method](options), { code });
+			await handle.stat();
+			await handle.close();
+		}
+
+		const handle = await fs.promises.open('stream-failed.txt', 'w+');
+		const controller = new AbortController();
+		assert.throws(() => handle.createWriteStream({ encoding: 'buffer', signal: controller.signal } as any), {
+			code: 'ERR_UNKNOWN_ENCODING',
+		});
+		assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
+		await handle.close();
 	});
 
 	test('Streams emit open and ready only when they open the file', async () => {
@@ -339,7 +462,7 @@ suite('Streams', config('streams'), () => {
 			}
 			if (stream instanceof fs.ReadStream) stream.resume();
 			else stream.end();
-			await new Promise(resolve => stream.on('close', resolve));
+			await once(stream, 'close');
 			return emitted;
 		}
 
@@ -381,7 +504,8 @@ suite('Streams', config('streams'), () => {
 
 		calls.length = 0;
 		const writer = fs.createWriteStream(path, { fs: operations });
-		await new Promise(resolve => writer.end('written', () => writer.on('close', resolve)));
+		writer.end('written');
+		await once(writer, 'close');
 		assert.equal(fs.readFileSync(path, 'utf8'), 'written');
 		assert.deepEqual(calls, ['open', 'write', 'close']);
 
@@ -428,11 +552,9 @@ suite('Streams', config('streams'), () => {
 			);
 		};
 
-		function finish(stream: ReturnType<typeof fs.createWriteStream>, data: string): Promise<void> {
-			return new Promise((resolve, reject) => {
-				stream.on('error', reject);
-				stream.end(data, () => stream.on('close', resolve));
-			});
+		async function finish(stream: ReturnType<typeof fs.createWriteStream>, data: string): Promise<void> {
+			stream.end(data);
+			await once(stream, 'close');
 		}
 
 		test('write resumes after the bytes that were written', async () => {
