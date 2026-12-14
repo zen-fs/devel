@@ -169,15 +169,12 @@ suite('Streams', config('streams'), () => {
 
 	// A file large enough to span several chunks, so the read path has to stitch
 	// them back together and the vnode cache has to grow to hold them.
-	const large = new Uint8Array(200 * 1024);
+	const large = Buffer.alloc(204800);
 	for (let i = 0; i < large.length; i++) large[i] = (i * 31 + 7) & 0xff;
 
 	test('createReadStream reads a multi-chunk file byte for byte', async () => {
 		await fs.promises.writeFile('large.bin', large);
-
-		const chunks: Uint8Array[] = [];
-		for await (const chunk of fs.createReadStream('large.bin')) chunks.push(chunk as Uint8Array);
-
+		const chunks = await Array.fromAsync(fs.createReadStream('large.bin'));
 		assert.deepEqual(Buffer.concat(chunks), large);
 	});
 
@@ -185,8 +182,7 @@ suite('Streams', config('streams'), () => {
 		await fs.promises.writeFile('large.bin', large);
 
 		const highWaterMark = 64 * 1024;
-		const sizes: number[] = [];
-		for await (const chunk of fs.createReadStream('large.bin', { highWaterMark })) sizes.push((chunk as Uint8Array).byteLength);
+		const sizes = await Array.fromAsync(fs.createReadStream('large.bin', { highWaterMark }).map(chunk => chunk.byteLength));
 
 		// Every chunk but the last is a full highWaterMark, and they sum to the file
 		assert.deepEqual(sizes.slice(0, -1), Array(sizes.length - 1).fill(highWaterMark));
@@ -202,8 +198,7 @@ suite('Streams', config('streams'), () => {
 		// `end` is inclusive, and this range deliberately starts and stops mid-chunk
 		const start = 1000;
 		const end = 150_000;
-		const chunks: Uint8Array[] = [];
-		for await (const chunk of fs.createReadStream('large.bin', { start, end, highWaterMark: 8192 })) chunks.push(chunk as Uint8Array);
+		const chunks: Uint8Array[] = await Array.fromAsync(fs.createReadStream('large.bin', { start, end, highWaterMark: 8192 }));
 
 		assert.deepEqual(Buffer.concat(chunks), large.subarray(start, end + 1));
 	});
@@ -211,8 +206,7 @@ suite('Streams', config('streams'), () => {
 	test('a read stream does not read past the end of the file', async () => {
 		await fs.promises.writeFile('small.bin', large.subarray(0, 10));
 
-		const chunks: Uint8Array[] = [];
-		for await (const chunk of fs.createReadStream('small.bin', { highWaterMark: 64 * 1024 })) chunks.push(chunk as Uint8Array);
+		const chunks: Uint8Array[] = await Array.fromAsync(fs.createReadStream('small.bin', { highWaterMark: 64 * 1024 }));
 
 		assert.equal(chunks.length, 1);
 		assert.deepEqual(chunks[0], large.subarray(0, 10));
@@ -280,8 +274,7 @@ suite('Streams', config('streams'), () => {
 
 	test('readableWebStream closes the handle with autoClose', async () => {
 		const handle = await fs.promises.open(testFilePath);
-		const chunks: Buffer[] = [];
-		for await (const chunk of handle.readableWebStream({ autoClose: true }) as AsyncIterable<Uint8Array>) chunks.push(Buffer.from(chunk));
+		const chunks = await Array.fromAsync(handle.readableWebStream({ autoClose: true }));
 		assert.equal(Buffer.concat(chunks).toString(), testData);
 		assert.equal(handle.fd, -1);
 
