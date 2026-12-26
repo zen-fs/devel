@@ -67,6 +67,14 @@ suite('Times', config('times'), () => {
 		await test('from stats', () => runTest(stats.atime, stats.mtime));
 	});
 
+	test('the epoch is preserved', () => {
+		for (const time of [0, '0', new Date(0)]) {
+			fs.utimesSync(path, 1, 1);
+			fs.utimesSync(path, time, time);
+			assert.deepEqual(unixTimestamps(fs.statSync(path)), { atime: 0, mtime: 0 });
+		}
+	});
+
 	test('read changes atime', config('sync'), async () => {
 		const before = fs.statSync(path).atimeMs;
 		fs.readFileSync(path);
