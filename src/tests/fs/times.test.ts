@@ -75,6 +75,52 @@ suite('Times', config('times'), () => {
 		}
 	});
 
+	test('invalid times throw', async () => {
+		const fd = fs.openSync(path, 'r+');
+		await using handle = await fs.promises.open(path, 'r+');
+
+		for (const time of [NaN, Infinity, 'abc', null, undefined, true, 5n, {}, Symbol('time')] as any[]) {
+			for (const [name, atime, mtime] of [
+				['atime', time, 1],
+				['mtime', 1, time],
+			]) {
+				const expected = {
+					code: 'ERR_INVALID_ARG_TYPE',
+					name: 'TypeError',
+					message: /^The "time" argument must be an instance of Date or an Time in seconds\. Received /,
+				};
+				const expectedFile = { ...expected, message: new RegExp(`^The "${name}" argument`) };
+				const callback = () => assert.fail('callback should not be called');
+
+				assert.throws(() => fs.utimesSync('missing', atime, mtime), expected);
+				assert.throws(() => fs.lutimesSync(path, atime, mtime), expected);
+				assert.throws(() => fs.futimesSync(fd, atime, mtime), expectedFile);
+				assert.throws(() => fs.utimes(path, atime, mtime, callback), expected);
+				assert.throws(() => fs.lutimes(path, atime, mtime, callback), expected);
+				assert.throws(() => fs.futimes(fd, atime, mtime, callback), expectedFile);
+				await assert.rejects(fs.promises.utimes('missing', atime, mtime), expected);
+				await assert.rejects(fs.promises.lutimes(path, atime, mtime), expected);
+				await assert.rejects(handle.utimes(atime, mtime), expectedFile);
+			}
+		}
+
+		fs.closeSync(fd);
+	});
+
+	test('invalid dates leave times unchanged', async () => {
+		const invalid = new Date(NaN);
+		fs.utimesSync(path, 1, 2);
+		fs.utimesSync(path, invalid, 3);
+		assert.deepEqual(unixTimestamps(fs.statSync(path)), { atime: 1000, mtime: 3000 });
+		await fs.promises.utimes(path, 4, invalid);
+		assert.deepEqual(unixTimestamps(fs.statSync(path)), { atime: 4000, mtime: 3000 });
+
+		const { ctimeMs } = fs.statSync(path);
+		await wait(25);
+		fs.utimesSync(path, invalid, invalid);
+		assert.equal(fs.statSync(path).ctimeMs, ctimeMs);
+	});
+
 	test('read changes atime', config('sync'), async () => {
 		const before = fs.statSync(path).atimeMs;
 		fs.readFileSync(path);
