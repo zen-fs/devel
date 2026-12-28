@@ -53,7 +53,7 @@ export function parse(text: string): Entry[] {
 			if (tag.groups?.tag == 'SEMVER-MINOR' && bump != 'major') bump = 'minor';
 		}
 
-		const revert = /^_\*\*Revert\*\*_ "/.test(rest);
+		const revert = rest.startsWith('_**Revert**_ "');
 		if (revert) rest = rest.replace(/^_\*\*Revert\*\*_ "/, '');
 
 		const subject = /^\*\*(?<subsystems>[^*]+)\*\*: (?<text>.*)$/.exec(rest);

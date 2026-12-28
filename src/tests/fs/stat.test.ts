@@ -204,6 +204,7 @@ suite('Stats', () => {
 		assert.equal(fs.Stats.isStats(bigintStats), true);
 		assert.equal(bigintStats instanceof fs.Stats, false);
 
+		// oxlint-disable-next-line typescript/no-misused-spread
 		assert.equal(fs.Stats.isStats({ ...stats }), false);
 		assert.equal(fs.Stats.isStats(fs.statfsSync('/')), false);
 		assert.equal(fs.Stats.isStats(null), false);

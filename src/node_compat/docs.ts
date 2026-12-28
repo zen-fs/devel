@@ -45,6 +45,7 @@ export class Api {
 	}
 
 	toJSON() {
+		// oxlint-disable-next-line typescript/no-misused-spread
 		return { ...this, path: formatPath(this.path) };
 	}
 

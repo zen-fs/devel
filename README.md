@@ -29,15 +29,14 @@ await copyAsync(data);
 
 Run `npx zenfs-test --help` for all options.
 
-## ESLint
+## Oxlint
 
-The shared ESLint configuration used by `@zenfs` packages:
+The shared Oxlint rules used by `@zenfs` packages, which build on the ones from `utilium`:
 
-```js
-import { defineConfig } from 'eslint/config';
-import shared from '@zenfs/devel/eslint';
-
-export default defineConfig(...shared);
+```json
+{
+	"extends": ["./node_modules/utilium/oxlint.json", "./node_modules/@zenfs/devel/oxlint.json"]
+}
 ```
 
 ## Scripts

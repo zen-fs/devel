@@ -1,0 +1,12 @@
+{
+	"$schema": "./node_modules/oxlint/configuration_schema.json",
+	"rules": {
+		"no-unused-expressions": "warn",
+		"oxc/no-this-in-exported-function": "off",
+		"typescript/no-base-to-string": "off",
+		"typescript/no-empty-object-type": "off",
+		"typescript/no-unsafe-call": "off",
+		"typescript/no-unsafe-class-instance-assignment": "off",
+		"unicorn/consistent-function-scoping": "off"
+	}
+}

@@ -231,7 +231,7 @@ suite('Directories', config('directories'), () => {
 	});
 
 	test('readdirSync returns files recursively', config('sync'), () => {
-		const entries = fs.readdirSync(testDir, { recursive: true }).sort();
+		const entries = (fs.readdirSync(testDir, { recursive: true }) as string[]).sort();
 		assert.equal(entries[0], 'file1.txt');
 		assert.equal(entries[4], 'subdir1/file4.txt');
 		assert.equal(entries[8], 'subdir2/file5.txt');
