@@ -4,10 +4,10 @@ import { Command, InvalidArgumentError, Option } from 'commander';
 import { execFileSync } from 'node:child_process';
 import { existsSync, globSync, mkdirSync, rmSync } from 'node:fs';
 import { join, parse, basename } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { styleText } from 'node:util';
 import { satisfies } from 'semver';
 import type * as CI from '../ci.js';
+import * as coverage from '../coverage.js';
 
 function positiveInteger(value: string): number {
 	const number = Number(value);
@@ -64,9 +64,9 @@ if (options.clean) {
 	process.exit();
 }
 
-function report(): void {
+async function report(): Promise<void> {
 	try {
-		execFileSync(process.execPath, [fileURLToPath(import.meta.resolve('c8/bin/c8.js')), 'report', '--reporter=text'], { stdio: 'inherit' });
+		coverage.print(await coverage.read(options.coverage));
 	} catch (e) {
 		console.error('Failed to generate coverage report!');
 		console.error(e);
@@ -76,7 +76,7 @@ function report(): void {
 }
 
 if (options.reportOnly) {
-	report();
+	await report();
 	process.exit();
 }
 
@@ -239,4 +239,4 @@ for (const setupFile of positionals) {
 	});
 }
 
-if (!options.preserve && options.report) report();
+if (!options.preserve && options.report) await report();
